@@ -23,7 +23,8 @@ The goal is to monitor a fleet of vehicles in real time using GPS data such as l
 
 ## Project status
 
-Currently in the planning and setup phase.
+The GPS ingestion demo sends simulated Agadir vehicle readings through MQTT to Kafka.
+See the [PowerShell walkthrough](docs/ingestion.md) to run it locally.
 
 ## License
 
