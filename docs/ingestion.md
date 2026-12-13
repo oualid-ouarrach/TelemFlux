@@ -21,6 +21,10 @@ docker compose wait kafka-init
 .\.venv\Scripts\python -m ingestion.bridge
 ```
 
+![Docker Compose status and the bridge subscription log](images/01-brokers.png)
+
+*Kafka and Mosquitto are healthy, and the bridge has subscribed to `telemflux/gps`.*
+
 Wait for `Subscribed to telemflux/gps`. In terminal 2, run the finite demonstration.
 
 ```powershell
@@ -36,6 +40,10 @@ The check sends two invalid MQTT messages and runs the simulator in demo mode. T
 | V003 | 0 | Stopped inside the zone |
 | V004 | 50 | Outside the zone |
 
+![End-to-end test output for Kafka offsets 52 through 55](images/04-end-to-end.png)
+
+*The check passed. All four demo readings matched, and neither invalid message reached Kafka.*
+
 To publish the four fixed readings alone, or switch to current UTC timestamps and moving vehicles, run either command in terminal 2.
 
 ```powershell
@@ -43,11 +51,19 @@ To publish the four fixed readings alone, or switch to current UTC timestamps an
 .\.venv\Scripts\python -m ingestion.simulator --interval 2
 ```
 
+![Continuous GPS readings for vehicles V001 through V004](images/02-gps-simulation.png)
+
+*The three moving vehicles change longitude every two seconds. V003 stays at the same coordinates with a speed of 0 km/h.*
+
 To watch records as they arrive, start this consumer in another terminal before publishing.
 
 ```powershell
 docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:29092 --topic positions --property print.key=true
 ```
+
+![Kafka console output showing vehicle keys and JSON payloads](images/03-kafka-messages.png)
+
+*Kafka received two batches on `positions` at offsets 12 through 19. Each record carries its vehicle ID as the key.*
 
 Use Ctrl+C to stop the continuous simulator, consumer and bridge. Run `docker compose down` to stop the brokers. Kafka data persists in a named volume.
 
