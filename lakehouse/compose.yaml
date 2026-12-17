@@ -1,0 +1,28 @@
+# Mission 2: standalone MinIO infrastructure.
+# Create the named network and volume before starting on a new machine.
+services:
+  minio:
+    image: ghcr.io/projekt-manager-org/minio:RELEASE.2025-09-07T16-13-09Z
+    container_name: telemflux-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - lakehouse
+    restart: unless-stopped
+
+volumes:
+  minio_data:
+    external: true
+    name: telemflux_minio_data
+
+networks:
+  lakehouse:
+    external: true
+    name: telemflux-net
