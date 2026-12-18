@@ -19,3 +19,4 @@ __pycache__/
 
 # Generated dashboard snapshot
 dashboard/data/gold_snapshot.json
+dashboard/data/*.json
