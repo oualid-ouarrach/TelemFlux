@@ -1,6 +1,6 @@
 # TelemFlux
 
-TelemFlux demonstrates real-time fleet monitoring with four simulated vehicles near Agadir, Morocco.
+TelemFlux is a fleet monitoring prototype using simulated GPS data near Agadir, Morocco.
 
 **GPS simulator → Mosquitto (MQTT) → Python bridge → Apache Kafka**
 
@@ -27,6 +27,26 @@ Offsets 12–19 contain two batches of four readings. At offset 12, the key `V00
 The `PASS` result confirms that all four valid readings arrived unchanged with the correct keys. The bridge rejected malformed JSON and a reading with negative speed.
 
 ![Four matching Kafka records at offsets 52–55 and a passing validation check](docs/images/04-end-to-end.png)
+
+## 5. Integrated pipeline
+
+Kafka -> MinIO Bronze -> Spark/Hudi Silver and Gold -> Streamlit.
+
+The processing module validates GPS readings, detects speeding and geofence exits, calculates daily statistics and identifies stop zones with KMeans.
+
+The lakehouse_refresh Airflow DAG coordinates the integrated batch pipeline.
+
+The integration test completed on December 18, 2026 with:
+
+- 9 valid GPS readings and 4 vehicles.
+- 1 speeding observation and 1 geofence exit.
+- 1.779 km of estimated GPS distance.
+- 2 stop-zone clusters.
+- 5 successful Airflow tasks.
+
+![TelemFlux dashboard](docs/images/06-dashboard.webp)
+
+See [integration and validation](docs/integration-validation.md) for the test results, commands, screenshots and limitations.
 
 ## Project context
 
