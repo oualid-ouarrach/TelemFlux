@@ -8,7 +8,7 @@ TelemFlux is a fleet monitoring prototype that tracks four simulated vehicles ar
 
 At 01:32 UTC, V002 was travelling at the test limit of 80 km/h. Two minutes earlier, it had reached 95 km/h. A dispatcher looking only at the latest reading would miss that speeding incident.
 
-## Our solution
+## The solution
 
 TelemFlux pairs a map of the latest vehicle positions with a daily incident log. Spark uses each vehicle’s GPS history to estimate distance, flag speeding and detect when it leaves its assigned area.
 
@@ -91,4 +91,4 @@ All five Airflow tasks passed when we ran `airflow dags test` on the nine stored
 
 We developed TelemFlux for the **Big Data module** in the third semester of the IISE master’s programme at Ibn Zohr University’s Faculty of Sciences in Agadir. We learned to combine continuous GPS data collection with daily batch processing and trace each alert back to the original readings.
 
-**Supervisor** — Prof. Yassine Oukdach
+**Supervisor** : Prof. Yassine Oukdach
