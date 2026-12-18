@@ -1,144 +1,80 @@
 # TelemFlux
 
-**Fleet monitoring with simulated GPS data in Agadir, Morocco**
+TelemFlux tracks four simulated vehicles around Agadir, Morocco. It maps their latest positions and uses GPS history to estimate distances, flag speeding and detect when vehicles leave the area.
 
-We built TelemFlux for the **Big Data module (ISSE-05)** in the second year of the Master’s in Embedded Systems at the Faculty of Sciences, Ibn Zohr University, Agadir. Prof. Yassine Oukdach supervised the project during the 2026–2027 academic year.
+## 1. GPS simulation and ingestion (Amine)
 
-At 01:30 UTC in our simulation, vehicle V002 was travelling at 95 km/h. Two minutes later, it was travelling at 80 km/h. A dispatcher looking at the latest speed would miss the earlier speeding incident. We wanted to show both what was happening at the last recorded position and what had happened during the trip.
+A Python simulator sends GPS readings to Mosquitto over MQTT. The bridge subscribes to `telemflux/gps`, checks each message and forwards valid readings to the Kafka topic `positions`.
 
-Our prototype follows four vehicles near Agadir. A Python simulator publishes GPS readings over MQTT. A bridge checks each message and forwards it to Kafka. We keep the readings in MinIO so that Spark can reconstruct each vehicle’s movements. Airflow coordinates the daily calculations, and Streamlit displays the results.
+![Bridge log confirming the MQTT subscription to telemflux/gps and forwarding to Kafka’s positions topic](docs/images/readme/01-bridge.png)
 
-## 1. GPS simulation and message delivery
+Every two seconds, each vehicle reports its coordinates, speed and UTC timestamp. In this sample, V002 is travelling at 95 km/h while V003 is parked.
 
-**Amine Messak**
+![GPS readings for V001 to V004 at 16:53:01 UTC, with V003 stationary](docs/images/readme/02-simulator.png)
 
-We gave each vehicle a different starting condition so that we could predict what the system should report.
+The bridge uses the vehicle ID as the Kafka key and preserves the original JSON. At offset 12, V001’s timestamp and speed of 65 km/h match the simulator output.
 
-| Vehicle | Initial speed | Starting condition |
-| --- | ---: | --- |
-| V001 | 65 km/h | Moving inside the area |
-| V002 | 95 km/h | Above the 80 km/h test limit |
-| V003 | 0 km/h | Stationary inside the area |
-| V004 | 50 km/h | Already outside the area |
+![Kafka consumer showing V001 and V002 as message keys at offsets 12 and 13](docs/images/readme/03-kafka.png)
 
-### Following a reading from MQTT to Kafka
+In the delivery test, the bridge rejected malformed JSON and a speed of −1 km/h. All four valid readings reached Kafka unchanged. The bridge kept V002’s 95 km/h reading so Spark could flag it as speeding.
 
-Docker Compose starts Mosquitto and Kafka. Mosquitto receives messages on the MQTT topic `telemflux/gps`. The last line of the terminal shows the Python bridge subscribing to that topic and forwarding accepted messages to the Kafka topic `positions`.
+![Delivery test passing with four matching messages and two rejected inputs](docs/images/readme/04-delivery-test.png)
 
-![Docker Compose reports healthy brokers and the bridge confirms its MQTT subscription](docs/images/01-brokers.png)
+## 2. GPS storage and data quality (Noureddine)
 
-We ran the simulator in continuous mode with a two-second interval. Every message contains a vehicle ID, a UTC timestamp, latitude, longitude and speed. Comparing consecutive rows for V003 shows that its timestamp advances while its coordinates stay the same.
+A connector saves Kafka messages in MinIO’s `fleet` bucket. Keeping the original readings lets us replay a day’s data and check Spark’s results.
 
-![Successive GPS readings for all four vehicles, with V003 stationary](docs/images/02-gps-simulation.png)
+![Bronze, Silver and Gold folders in the MinIO fleet bucket](docs/images/readme/05-minio.webp)
 
-The bridge uses the vehicle ID as the Kafka key and preserves the original JSON as the value. In the consumer output below, offsets 12 through 19 contain two groups of four readings. The first record matches V001’s speed of 65 km/h in the simulator.
-
-![Kafka consumer output showing the vehicle keys and matching GPS messages at offsets 12 through 19](docs/images/03-kafka-messages.png)
-
-### Checking what reaches Kafka
-
-For a repeatable test, we sent malformed JSON and a reading with a speed of −1 km/h, followed by the four fixed vehicle readings. The bridge rejected both invalid inputs. It accepted V002’s 95 km/h reading because a vehicle can travel that fast. Spark checks the fleet’s speed limit after the reading reaches storage.
-
-The check compared the four Kafka messages byte for byte with the simulator output and verified every vehicle key. The `PASS` line confirms that all four arrived unchanged and neither invalid message reached Kafka.
-
-![The delivery check passes with four matching records at offsets 52 through 55](docs/images/04-end-to-end.png)
-
-## 2. Storing and checking the GPS history
-
-**Noureddine Ogad**
-
-One position per vehicle was enough to test message delivery. To estimate distance or detect a boundary crossing, we needed successive observations. We added five readings to the original four, bringing the integration dataset to **nine readings**.
-
-The MinIO bucket named `fleet` holds three layers. Keeping the original observations lets us repeat a calculation or investigate an unexpected result without running the simulator again.
-
-![MinIO object browser showing the bronze, gold and silver folders in the fleet bucket](docs/images/05-minio-lakehouse.webp)
-
-| Layer | What it contains | How we use it |
-| --- | --- | --- |
-| Bronze | Original GPS fields in JSON Lines files, grouped by UTC date | Replay a day’s input and trace a message back to its Kafka topic, partition and offset. |
-| Silver | Validated positions in Apache Hudi | Keep one event per vehicle and timestamp after checking coordinates, speed and time. |
-| Gold | Daily Hudi tables for vehicles and the fleet | Store speed statistics and the estimated distance travelled by each vehicle. |
-
-### What happens when a reading arrives twice?
-
-The connector uses the Kafka topic, partition and offset in the object name. It saves the records in MinIO before telling Kafka which offsets it has processed. Reading the same offset again leads to the same object in Bronze. When the same GPS observation arrives at two different offsets, Spark removes the exact duplicate before writing to Silver.
-
-Two different positions for the same vehicle at the same instant require a different response. Spark stops the batch before writing to Silver so that an arbitrary choice cannot change the route.
-
-In a separate data quality test, we supplied ten records. Spark rejected seven invalid records and removed one exact duplicate, leaving two clean observations. The nine readings in the integration dataset all passed validation.
-
-### Estimating distance
-
-For each vehicle, Spark orders the positions by time and uses the Haversine formula to estimate the distance between consecutive coordinates. It adds those segments for the day. Two identical positions give a distance of zero. With only one position, the distance is unknown.
-
-## 3. Detecting incidents with Spark
-
-**Oualid Ouarrach**
-
-Spark checks speed and location separately. We tested these checks on incoming Kafka messages with Spark Structured Streaming. For the daily report, Spark reads the day’s Silver history so it can compare each position with the previous one.
-
-### Why nine readings produced two alerts
-
-**V002 exceeded the speed limit once.** We set the demonstration threshold to 80 km/h. The reading of 95 km/h triggered an alert at 01:30 UTC. The next reading was exactly 80 km/h, so it did not trigger another alert.
-
-**V004 left the area once.** We defined a rectangular boundary, or geofence, around Agadir using latitude and longitude limits. V004 started outside, moved inside and then went back outside. The first point tells us where the vehicle was. Without an earlier position, we cannot say when it left. Only the last pair of positions establishes an exit.
-
-The daily table below shows two outside readings and one exit for V004. The incident list shows that exit at 01:33 UTC and the earlier speeding alert for V002.
-
-![Daily vehicle statistics and the two exported incidents, a zone exit for V004 and speeding for V002](docs/images/08-daily-stats-incidents.webp)
-
-### Identifying possible stops
-
-We selected the three readings with speeds between 0 and 1 km/h. Using Spark MLlib, we ran KMeans on their coordinates with two groups. The circles mark the centres of those groups. One contains a single reading and the other contains two.
-
-![Two KMeans centres near Agadir and the number of low-speed observations in each group](docs/images/09-kmeans-clusters.webp)
-
-A vehicle waiting at a traffic light can also report zero speed. To distinguish a brief pause from a longer stop, we would need to measure how long the vehicle stayed near the same point.
-
-## 4. Running the daily workflow and displaying the results
-
-**Hamid Zemrour**
-
-The Airflow workflow `lakehouse_refresh` runs five tasks in order. Each task waits for the previous one to finish successfully.
-
-| Task | What it does |
+| Layer | Contents |
 | --- | --- |
-| `kafka_to_bronze` | Saves new Kafka records in MinIO. |
-| `bronze_to_silver` | Validates the readings, removes duplicates and updates the position history. |
-| `gold_statistics` | Calculates daily statistics for each vehicle and the fleet. |
-| `gold_distance` | Adds the GPS segments for each vehicle. |
-| `dashboard_exports` | Checks that the position counts agree and writes the JSON files for Streamlit. |
+| Bronze | Raw JSON records grouped by UTC date, with Kafka offsets for tracing each message |
+| Silver | Validated positions in Apache Hudi, one per vehicle and timestamp |
+| Gold | Daily vehicle and fleet statistics, including speed and estimated distance |
 
-All five tasks finished successfully in the local Airflow test. The first task found no new messages because the connector had already consumed the nine readings. The remaining tasks used the existing data to rebuild the report.
+Spark removes exact duplicates. If two positions conflict for the same vehicle and timestamp, it stops the batch before updating Silver. In a separate test with ten records, Spark rejected seven invalid readings and removed one duplicate, leaving two valid positions.
 
-![Airflow task log with all five tasks in the success state](docs/images/10-airflow-success.webp)
+To estimate distance, Spark orders each vehicle’s readings by time and adds the distances between consecutive GPS points using the Haversine formula. This estimate can miss bends between readings.
 
-### Reading the dashboard
+## 3. Incident detection with Spark (Oualid)
 
-Streamlit checks the exported files every 30 seconds. The figures change when a new batch is available. The last processing time above the indicators tells the reader how recent the results are.
+We added five readings to the original four to follow each vehicle over time. Spark checked the nine readings in Silver and found two incidents.
 
-The dashboard shows four vehicles, an estimated 1.78 km and one speeding observation. The speed indicator counts only speeding, so the zone exit appears separately in the incident list.
+- **Speeding at 01:30 UTC.** V002 reached 95 km/h. Its next reading was exactly 80 km/h, the test limit, so it triggered no second alert.
+- **Zone exit at 01:33 UTC.** V004 started outside the area, entered it and left again. Spark counted one exit because only the last reading showed a move from inside to outside.
 
-![Streamlit fleet overview showing four vehicles, 1.78 km and one speeding observation](docs/images/06-dashboard.webp)
+![Incident table showing a zone exit for V004 at 01:33 UTC and speeding for V002 at 01:30 UTC](docs/images/readme/08-incidents.webp)
 
-The map shows the latest position of each vehicle. The table underneath makes nearby vehicles easier to identify. V002 is now at 80 km/h, while V004 is the only vehicle outside the area. The daily CSV report includes each vehicle’s peak speed and incident counts.
+We used KMeans in Spark MLlib to group three low-speed readings (0–1 km/h) into two possible stop locations. To distinguish a stop from a pause at a traffic light, we’d also need to measure how long the vehicle stayed there.
 
-![Last known vehicle positions near Agadir, with V002 at 80 km/h and V004 outside the area](docs/images/07-vehicle-positions.webp)
+![Two clusters near Agadir containing one and two low-speed readings respectively](docs/images/readme/09-stop-clusters.webp)
 
-## What the integration test showed
+## 4. Daily workflow and dashboard (Hamid)
 
-On 18 December 2026, we ran the integrated pipeline using simulated readings dated 9 December 2026. The distances below come from the nine observations in the daily report.
+The Airflow workflow `lakehouse_refresh` saves new readings, validates them, calculates daily statistics, estimates distances and exports the results for Streamlit. All five tasks passed when we ran `airflow dags test` locally.
 
-| Vehicle | GPS readings | Estimated distance | Alert |
+![Airflow log showing all five tasks completed successfully](docs/images/readme/10-airflow.webp)
+
+Streamlit checks for new exports every 30 seconds. The dashboard rounds the fleet distance to **1.78 km**. The speeding counter shows one alert, while the incident list also includes the zone exit.
+
+![Streamlit overview with four vehicles, 1.78 km travelled and one speeding alert](docs/images/readme/06-fleet-metrics.webp)
+
+The map shows each vehicle’s latest position. V002 is back at 80 km/h, but the daily report retains its earlier speeding alert. V004 is the only vehicle still outside the area.
+
+![Latest positions near Agadir and the corresponding speeds and zone status](docs/images/readme/07-positions.webp)
+
+## Integration test results
+
+We ran the full pipeline locally on 18 December 2026 using simulated GPS readings dated 9 December 2026.
+
+| Vehicle | Readings | Estimated distance | Incident |
 | --- | ---: | ---: | --- |
 | V001 | 2 | 0.222 km | None |
 | V002 | 2 | 0.111 km | Speeding |
 | V003 | 2 | 0.000 km | None |
 | V004 | 3 | 1.446 km | Zone exit |
-| **Fleet** | **9** | **1.779 km** | **2 alerts** |
+| **Fleet** | **9** | **1.779 km** | **2 incidents** |
 
-The dashboard rounds 1.779 km to 1.78 km. The estimate follows the recorded GPS points and can miss bends in the road between observations.
+## Contexte universitaire
 
-The test showed why a fleet report needs both the last known position and the trip history. V002’s last speed was within the limit, yet its earlier speeding alert remained visible. For V004, the history let us count one boundary crossing even though two readings were outside.
-
-We tested the integrated workflow locally with `airflow dags test`. A longer trial with real journeys would let us check the daily scheduler over several days, compare the GPS estimates with recorded road distances and measure the delay between a reading and its appearance on the dashboard.
+Nous avons réalisé TelemFlux dans le cadre du **module de Big Data** au troisième semestre du master IISE. Ce projet nous a permis de collecter des données GPS en continu, de les stocker dans MinIO et de les analyser avec Spark pour détecter les excès de vitesse et les sorties de zone.
