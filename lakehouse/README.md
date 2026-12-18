@@ -114,7 +114,7 @@ function Invoke-LakehouseSpark {
 Invoke-LakehouseSpark -Script 'test_spark_minio.py'
 Invoke-LakehouseSpark -Script 'validate_bronze.py'
 Invoke-LakehouseSpark -Script 'bronze_to_silver.py' -ScriptArgs @('--date','2026-12-09')
-Invoke-LakehouseSpark -Script 'persist_gold.py' -ScriptArgs @('--date','2026-12-09','--speed-threshold','90')
+Invoke-LakehouseSpark -Script 'persist_gold.py' -ScriptArgs @('--date','2026-12-09','--speed-threshold','80')
 Invoke-LakehouseSpark -Script 'persist_distance.py' -ScriptArgs @('--date','2026-12-09')
 Invoke-LakehouseSpark -Script 'export_gold.py' -ScriptArgs @('--date','2026-12-09')
 Get-Content .\dashboard\data\gold_snapshot.json
@@ -156,7 +156,7 @@ See [INTEGRATION.md](INTEGRATION.md) for the proposed handoff contract. The upst
 ## Known limits and handoff
 
 - This is a tested local batch implementation, not a production or continuous pipeline. Team integration and fresh deployment remain to be validated.
-- The 90 km/h threshold is a demonstration parameter, not a legal speed limit. Moving/stationary is based on the last observed speed, not live vehicle state. Distance is an estimate of observed straight-line GPS segments within a UTC day, not road distance; gaps, GPS noise and midnight boundaries affect the result. Trips, geofence detection and travel duration are not implemented here. Incident counts refer to observations above the configured threshold, not distinct incident episodes. Geofence incident integration is pending the processing team.
+- The 80 km/h threshold is a demonstration parameter, not a legal speed limit. Moving/stationary is based on the last observed speed, not live vehicle state. Distance is an estimate of observed straight-line GPS segments within a UTC day, not road distance; gaps, GPS noise and midnight boundaries affect the result. Trips, geofence detection and travel duration are not implemented here. Incident counts refer to observations above the configured threshold, not distinct incident episodes. Geofence incident integration is pending the processing team.
 - Silver uses commit-time ordering; replaying an outdated correction after a newer correction may replace the newer value. Identical replay tests do not establish general event-version ordering.
 - The three Gold tables have separate commits. If a partial failure occurs, rerun the selected date before exporting. The current JSON schema v1 does not include distance; downstream consumers may join the distance Hudi table by date and vehicle ID. Empty dates are rejected rather than deleting an existing partition. The exporter checks consistency, but not cross-table transactional atomicity.
 - Hudi metadata and instrumentation warnings occurred during tests, including a retried metadata creation exception. Final read-back checks passed; the underlying cause was not fully investigated.

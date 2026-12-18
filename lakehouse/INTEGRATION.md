@@ -49,7 +49,7 @@ Distance daily fields:
 | `observed_distance_km` | Haversine sum, rounded to 3 decimals; NULL if no segment |
 | `distance_status` | `ESTIMATED` or `INSUFFICIENT_OBSERVATIONS` |
 
-Join vehicle and distance on both `date` and `vehicle_id`. Preserve NULL; zero means observed segments total zero, not missing data. Speed averages are sample-weighted. Movement describes the last observation, not present real-time status. The threshold (default demo 90 km/h) is configurable and counts observations strictly above it, not legal violations or distinct episodes.
+Join vehicle and distance on both `date` and `vehicle_id`. Preserve NULL; zero means observed segments total zero, not missing data. Speed averages are sample-weighted. Movement describes the last observation, not present real-time status. The threshold (default demo 80 km/h) is configurable and counts observations strictly above it, not legal violations or distinct episodes.
 
 ## 4. Optional JSON serving contract
 

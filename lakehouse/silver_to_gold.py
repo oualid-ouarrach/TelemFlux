@@ -9,7 +9,7 @@ from pyspark.sql import SparkSession, Window, functions as F
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", default="2026-12-09")
-    parser.add_argument("--speed-threshold", type=float, default=90.0)
+    parser.add_argument("--speed-threshold", type=float, default=80.0)
     args = parser.parse_args()
     day = date.fromisoformat(args.date).isoformat()
     threshold = args.speed_threshold
