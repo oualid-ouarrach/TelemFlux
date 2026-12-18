@@ -1,53 +1,18 @@
 # TelemFlux
 
-TelemFlux is a fleet monitoring prototype using simulated GPS data near Agadir, Morocco.
+**Big Data project (ISSE-05)** · Master’s in Embedded Systems · 2026–2027<br>
+Faculty of Sciences, Ibn Zohr University, Agadir · Supervised by Prof. Yassine Oukdach
 
-**GPS simulator → Mosquitto (MQTT) → Python bridge → Apache Kafka**
+TelemFlux turns simulated GPS readings from four vehicles near Agadir into a daily fleet report. It flags speeding and detects when a vehicle leaves its assigned area.
 
-## 1. Broker startup
+| Team member and contribution | Screenshots (click to enlarge) |
+| --- | --- |
+| **Amine Messak** · [GPS ingestion](ingestion/bridge.py)<br>The [simulator](ingestion/simulator.py) sends GPS readings over MQTT. In the first test, the Python bridge sent four readings to Kafka unchanged and rejected malformed JSON and a negative speed. | [<img src="docs/images/previews/ingestion.png" width="320" alt="Kafka offsets 52 to 55 and the passing delivery check">](docs/images/04-end-to-end.png) |
+| **Noureddine Ogad** · [Data lakehouse](lakehouse/bronze_to_silver.py)<br>MinIO keeps raw readings in Bronze. Spark removes duplicates and writes Apache Hudi tables for clean positions (Silver) and [daily summaries](lakehouse/persist_gold.py) (Gold). | [<img src="docs/images/previews/lakehouse.png" width="320" alt="Bronze, Silver and Gold folders in the MinIO fleet bucket">](docs/images/05-minio-lakehouse.webp) |
+| **Oualid Ouarrach** · [Spark analytics](processing/gold_exports.py)<br>Spark flagged V002 at 95 km/h, above the 80 km/h demo limit. V004 started outside the zone, entered it, then left. That counted as one [zone exit](processing/geofence_transitions.py). | [<img src="docs/images/previews/incidents.png" width="320" alt="Separate flags for one zone exit and one speeding incident">](docs/images/08-daily-stats-incidents.webp) |
+| **Hamid Zemrour** · [Airflow](dags/lakehouse_refresh.py) and [Streamlit](dashboard/dashboard.py)<br>Airflow runs five tasks in sequence. Streamlit reads the latest batch of JSON files to map vehicle positions, display alerts and export the daily report as CSV. | [<img src="docs/images/previews/dashboard.webp" width="320" alt="GPS positions around Agadir on the Streamlit map">](docs/images/06-dashboard.webp) |
 
-Docker Compose shows both brokers are healthy. The bridge listens on `telemflux/gps` and forwards valid readings to the Kafka topic `positions`.
+**Integration test, 18 December 2026**<br>
+Five more readings brought the total to nine. Spark detected two incidents and estimated 1.779 km of travel by adding the distances between consecutive GPS points.
 
-![Mosquitto and Kafka health checks and the bridge subscription log](docs/images/01-brokers.png)
-
-## 2. GPS simulation
-
-In this run, each vehicle reports its ID, UTC timestamp, coordinates and speed every two seconds. Only `V003` remains stationary at 0 km/h.
-
-![Successive GPS readings for vehicles V001 through V004](docs/images/02-gps-simulation.png)
-
-## 3. Kafka records
-
-Offsets 12–19 contain two batches of four readings. At offset 12, the key `V001` and speed of 65 km/h match the first simulator reading.
-
-![Kafka consumer showing vehicle IDs as keys alongside the original JSON readings](docs/images/03-kafka-messages.png)
-
-## 4. End-to-end validation
-
-The `PASS` result confirms that all four valid readings arrived unchanged with the correct keys. The bridge rejected malformed JSON and a reading with negative speed.
-
-![Four matching Kafka records at offsets 52–55 and a passing validation check](docs/images/04-end-to-end.png)
-
-## 5. Integrated pipeline
-
-Kafka -> MinIO Bronze -> Spark/Hudi Silver and Gold -> Streamlit.
-
-The processing module validates GPS readings, detects speeding and geofence exits, calculates daily statistics and identifies stop zones with KMeans.
-
-The lakehouse_refresh Airflow DAG coordinates the integrated batch pipeline.
-
-The integration test completed on December 18, 2026 with:
-
-- 9 valid GPS readings and 4 vehicles.
-- 1 speeding observation and 1 geofence exit.
-- 1.779 km of estimated GPS distance.
-- 2 stop-zone clusters.
-- 5 successful Airflow tasks.
-
-![TelemFlux dashboard](docs/images/06-dashboard.webp)
-
-See [integration and validation](docs/integration-validation.md) for the test results, commands, screenshots and limitations.
-
-## Project context
-
-TelemFlux is an academic group project for the **Big Data module** in the Master’s program in Embedded Systems.
+[Reproduce the test](docs/integration-validation.md) · [Five successful Airflow tasks](docs/images/10-airflow-success.webp) · [Possible stop zones (KMeans)](docs/images/09-kmeans-clusters.webp)
