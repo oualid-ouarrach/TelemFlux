@@ -41,11 +41,12 @@ def main():
     parser.add_argument("--topic", default="positions")
     parser.add_argument("--bootstrap-servers", default="127.0.0.1:9092")
     parser.add_argument("--idle-timeout", type=int, default=15)
+    parser.add_argument("--s3-endpoint", default="http://127.0.0.1:19000")
     args = parser.parse_args()
 
     s3 = boto3.client(
         "s3",
-        endpoint_url="http://127.0.0.1:19000",
+        endpoint_url=args.s3_endpoint,
         region_name="us-east-1",
         config=Config(s3={"addressing_style": "path"})
     )
