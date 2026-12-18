@@ -2,7 +2,7 @@
 
 TelemFlux is a fleet monitoring prototype that tracks four simulated vehicles around Agadir, Morocco.
 
-**Yassine Oukdach, PhD, proposed the topic for this project.**
+**Professor Yassine Oukdach, proposed the topic for this project.**
 
 ## The problem
 
